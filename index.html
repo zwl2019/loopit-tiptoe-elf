@@ -48,12 +48,16 @@ var ROOMS=[
   boards:[[116,542],[150,662],[186,506],[216,626],[246,546],[276,676],[296,588]]}
 ];
 var SACK={x:62,y:614},TREE={x:320,y:614},DOG={x:195,y:748};
+/* 4 gifts/room = 12 total: 21 sack<->tree legs (was 15), pacing a run toward 2-3 min. */
+var GIFTS_PER_ROOM=4,TOTAL_GIFTS=GIFTS_PER_ROOM*ROOMS.length;
 var GIFT_COLORS=[["#c92f3d","#ffd166"],["#1f7a5c","#ffe9a8"],["#315fa8","#ffd166"],
  ["#8e44ad","#ffe9a8"],["#d97706","#fff3d6"],["#0e7490","#ffd166"],
- ["#be185d","#ffe9a8"],["#15803d","#ffd166"],["#b45309","#fff3d6"]];
+ ["#be185d","#ffe9a8"],["#15803d","#ffd166"],["#b45309","#fff3d6"],
+ ["#7c3aed","#ffd166"],["#c2410c","#ffe9a8"],["#0369a1","#fff3d6"]];
 
 var state="title"; /* title | playing | paused | caught | roomClear | win | lose */
 var room=0,strikes=0,totalPlaced=0,giftsInRoom=0,gameTime=0,bestTime=0;
+var cleanRooms=0,strikesAtRoomStart=0,lastRoomClean=false,lastRoomStrikes=0;
 var elf={x:SACK.x,y:SACK.y,face:1,moving:false,bob:0,stepT:0,legSide:1};
 var carrying=true,target={x:TREE.x,y:TREE.y,kind:"tree"};
 var legStart={x:SACK.x,y:SACK.y};
@@ -504,10 +508,10 @@ function drawTargetMarker(c){
     circ(c,tx,ty+26,2.4);c.fill();}
 }
 function drawPlacedGifts(c){
-  var spots=[[282,652],[316,660],[348,650]];
+  var spots=[[264,656],[296,666],[328,664],[356,650]];
   for(var i=0;i<giftsInRoom;i++){
-    var col=GIFT_COLORS[(room*3+i)%GIFT_COLORS.length];
-    giftBox(c,spots[i][0],spots[i][1],30,col[0],col[1],(i-1)*0.08);}
+    var col=GIFT_COLORS[(room*GIFTS_PER_ROOM+i)%GIFT_COLORS.length];
+    giftBox(c,spots[i][0],spots[i][1],28,col[0],col[1],(i-1.5)*0.07);}
   if(placeGlow>0){
     var g=c.createRadialGradient(TREE.x,640,4,TREE.x,640,110);
     g.addColorStop(0,"rgba(255,214,120,"+(0.55*placeGlow)+")");
@@ -592,7 +596,7 @@ function drawElf(c){
   c.restore();
   c.restore();
   if(carrying){
-    var col=GIFT_COLORS[(room*3+giftsInRoom)%GIFT_COLORS.length];
+    var col=GIFT_COLORS[(room*GIFTS_PER_ROOM+giftsInRoom)%GIFT_COLORS.length];
     giftBox(c,x+elf.face*20,y-bob-14,30,col[0],col[1],Math.sin(tGlobal*3)*0.05);}
 }
 function drawDog(c){
@@ -717,21 +721,21 @@ function drawIconButton(c,id,cx,cy,r,kind){
 function drawHUD(c){
   if(state==="title")return;
   var R=ROOMS[room];
-  c.fillStyle="rgba(24,10,3,0.82)";rr(c,10,10,370,76,18);c.fill();
-  c.strokeStyle="rgba(255,214,160,0.35)";c.lineWidth=2;rr(c,10,10,370,76,18);c.stroke();
-  text(c,R.name,24,32,19,"#fff3d6","left",900);
-  text(c,R.sub+"  ·  "+fmtTime(gameTime),24,60,13,"#f0c98f","left",700);
-  /* gift progress: 3 in this room */
-  for(var i=0;i<3;i++){
-    var gx=168+i*34,gy=34;
-    if(i<giftsInRoom){var col=GIFT_COLORS[(room*3+i)%GIFT_COLORS.length];
-      giftBox(c,gx,gy,24,col[0],col[1],0);}
-    else{c.globalAlpha=0.4;giftBox(c,gx,gy,24,"#6b4a2f","#a9825a",0);c.globalAlpha=1;}
+  c.fillStyle="rgba(24,10,3,0.82)";rr(c,10,10,370,68,18);c.fill();
+  c.strokeStyle="rgba(255,214,160,0.35)";c.lineWidth=2;rr(c,10,10,370,68,18);c.stroke();
+  text(c,R.name,24,30,18,"#fff3d6","left",900);
+  text(c,R.sub+"  ·  "+fmtTime(gameTime),24,56,12.5,"#f0c98f","left",700);
+  /* gift progress: GIFTS_PER_ROOM in this room */
+  for(var i=0;i<GIFTS_PER_ROOM;i++){
+    var gx=162+i*27,gy=31;
+    if(i<giftsInRoom){var col=GIFT_COLORS[(room*GIFTS_PER_ROOM+i)%GIFT_COLORS.length];
+      giftBox(c,gx,gy,21,col[0],col[1],0);}
+    else{c.globalAlpha=0.4;giftBox(c,gx,gy,21,"#6b4a2f","#a9825a",0);c.globalAlpha=1;}
   }
-  text(c,totalPlaced+" / 9 gifts",202,62,13,"#f0c98f","center",700);
+  text(c,totalPlaced+" / "+TOTAL_GIFTS+" gifts",202,57,12.5,"#f0c98f","center",700);
   /* strikes as paw prints */
   for(i=0;i<3;i++){
-    var px=292+i*24,py=62,used=i<strikes;
+    var px=296+i*24,py=57,used=i<strikes;
     c.fillStyle=used?"rgba(255,90,70,0.95)":"rgba(255,233,201,0.85)";
     ell(c,px,py+3,6.5,5);c.fill();
     circ(c,px-7,py-4,2.8);c.fill();circ(c,px-2.4,py-6.4,2.8);c.fill();
@@ -739,8 +743,8 @@ function drawHUD(c){
     if(used){c.strokeStyle="#fff";c.lineWidth=2.2;c.beginPath();
       c.moveTo(px-7,py-8);c.lineTo(px+7,py+8);c.stroke();}
   }
-  drawIconButton(c,"sound",318,32,17,"sound");
-  if(state==="playing")drawIconButton(c,"pause",358,32,17,"pause");
+  drawIconButton(c,"sound",318,30,17,"sound");
+  if(state==="playing")drawIconButton(c,"pause",358,30,17,"pause");
   /* bottom hint pill */
   if(state==="playing"){
     var hint;
@@ -771,14 +775,16 @@ function drawTitle(c){
     ["1","HOLD to tiptoe toward the glow"],
     ["2","SLIDE up/down to dodge creaky boards"],
     ["3","RELEASE to freeze when ears twitch"],
-    ["4","3 rooms · 9 gifts · 3 strikes = busted"]];
+    ["4","3 rooms · "+TOTAL_GIFTS+" gifts · 3 strikes = busted"]];
   for(var i=0;i<rows.length;i++){
     var y=380+i*40;
     c.fillStyle="#1f7a5c";circ(c,58,y,14);c.fill();
     text(c,rows[i][0],58,y+1,15,"#fff","center",900);
     text(c,rows[i][1],82,y,14,"#fff3d6","left",700);}
-  drawButton(c,"start",85,548,220,58,"START TIPTOEING",true,19);
-  if(bestTime>0)text(c,"Best time: "+fmtTime(bestTime),195,612-6,13,"#f0c98f","center",700);
+  drawButton(c,"start",85,536,220,56,"START TIPTOEING",true,19);
+  text(c,bestTime>0?("Best time: "+fmtTime(bestTime)+"  ·  Clean rooms earn a bonus")
+                   :"Clean rooms (no strikes) earn a bonus",
+       195,612,12.5,"#f0c98f","center",700);
   drawIconButton(c,"sound",356,42,19,"sound");
 }
 function drawOverlay(c){
@@ -798,10 +804,15 @@ function drawOverlay(c){
     text(c,"Freeze the moment the ears twitch.",195,416,14,"#f0c98f","center",700);
     text(c,"Strikes: "+strikes+" / 3",195,456,17,"#ffd166","center",900);
   }else if(state==="roomClear"){
-    panel(c,46,320,298,170);
-    text(c,"ROOM CLEAR!",195,368,34,"#ffd94d","center",900);
-    text(c,"3 gifts tucked under the tree.",195,406,15.5,"#ffe9c9","center",700);
-    text(c,"Next: "+ROOMS[room+1].name,195,440,17,"#7ae0a3","center",900);
+    panel(c,46,314,298,182);
+    text(c,"ROOM CLEAR!",195,358,34,"#ffd94d","center",900);
+    text(c,GIFTS_PER_ROOM+" gifts tucked under the tree.",195,394,15.5,"#ffe9c9","center",700);
+    if(lastRoomClean)
+      text(c,"CLEAN ROOM BONUS! No strikes.",195,422,15.5,"#ffd94d","center",900);
+    else
+      text(c,lastRoomStrikes+(lastRoomStrikes===1?" strike":" strikes")+" this room - clean it next run!",
+           195,422,13.5,"#f0c98f","center",700);
+    text(c,"Next: "+ROOMS[room+1].name,195,454,17,"#7ae0a3","center",900);
   }else if(state==="win"){
     c.fillStyle="rgba(255,190,90,0.14)";c.fillRect(0,0,W,H);
     panel(c,26,186,338,484);
@@ -824,17 +835,22 @@ function drawOverlay(c){
     for(i=0;i<3;i++){
       c.fillStyle=i<stars?"#ffd94d":"rgba(255,255,255,0.22)";
       starPath(c,155+i*40,452,17);c.fill();}
-    text(c,"Time "+fmtTime(gameTime)+"   ·   Strikes "+strikes+"/3",195,492,16,"#ffe9c9","center",800);
-    if(bestTime>0)text(c,"Best time: "+fmtTime(bestTime),195,518,13.5,"#f0c98f","center",700);
-    drawButton(c,"again",85,534,220,54,"PLAY AGAIN",true,20);
-    drawButton(c,"menu",135,600,120,44,"MENU",false,16);
+    text(c,"Time "+fmtTime(gameTime)+"   ·   Strikes "+strikes+"/3",195,482,16,"#ffe9c9","center",800);
+    if(strikes===0)
+      text(c,"PERFECT! No strikes - all "+ROOMS.length+" rooms clean.",195,506,15,"#ffd94d","center",900);
+    else
+      text(c,"Clean rooms: "+cleanRooms+" / "+ROOMS.length+
+           (cleanRooms===0?" - try for a no-strike room!":""),195,506,14.5,"#7ae0a3","center",800);
+    if(bestTime>0)text(c,"Best time: "+fmtTime(bestTime),195,528,13,"#f0c98f","center",700);
+    drawButton(c,"again",85,542,220,52,"PLAY AGAIN",true,20);
+    drawButton(c,"menu",135,604,120,42,"MENU",false,16);
   }else if(state==="lose"){
     c.fillStyle="rgba(12,5,1,0.45)";c.fillRect(0,0,W,H);
     panel(c,26,230,338,372);
     text(c,"THE DOG WOKE",195,286,34,"#ff9d8a","center",900);
     text(c,"EVERYONE!",195,326,34,"#ff9d8a","center",900);
     text(c,"Three barks later, the whole house is up.",195,366,15,"#ffe9c9","center",700);
-    text(c,"Gifts placed: "+totalPlaced+" / 9",195,412,19,"#ffd166","center",900);
+    text(c,"Gifts placed: "+totalPlaced+" / "+TOTAL_GIFTS,195,412,19,"#ffd166","center",900);
     text(c,"Rooms cleared: "+room+" / 3   ·   Time "+fmtTime(gameTime),195,444,15,"#f0c98f","center",700);
     text(c,"Tip: release early - frozen elves are invisible.",195,478,13.5,"#f0c98f","center",700);
     drawButton(c,"again",85,502,220,56,"PLAY AGAIN",true,20);
@@ -894,7 +910,7 @@ function setStatus(msg){statusEl.textContent=msg;canvas.setAttribute("aria-label
 function dogStatusWord(){
   return dog.phase==="sleep"?"The dog is asleep.":(dog.phase==="warn"?"The dog's ears are twitching.":"The dog is listening. Freeze!");}
 function playStatus(){
-  setStatus(ROOMS[room].name+". Gifts placed "+totalPlaced+" of 9. Strikes "+strikes+" of 3. "+
+  setStatus(ROOMS[room].name+". Gifts placed "+totalPlaced+" of "+TOTAL_GIFTS+". Strikes "+strikes+" of 3. "+
     (carrying?"Carrying a gift to the tree. ":"Returning to the sack. ")+dogStatusWord());}
 function spawnParticles(x,y,n,kind,cols,speed){
   n=Math.round(n*particleScale());
@@ -907,7 +923,7 @@ function spawnParticles(x,y,n,kind,cols,speed){
 }
 function popup(str,x,y,col,size){popups.push({str:str,x:x,y:y,col:col,size:size||17,life:1.15});}
 function setupRoom(){
-  giftsInRoom=0;carrying=true;
+  giftsInRoom=0;carrying=true;strikesAtRoomStart=strikes;
   elf.x=SACK.x+26;elf.y=SACK.y;elf.face=1;elf.moving=false;
   target={x:TREE.x,y:TREE.y,kind:"tree"};
   legStart={x:elf.x,y:elf.y};
@@ -916,11 +932,11 @@ function setupRoom(){
   buildBg();
 }
 function startGame(){
-  room=0;strikes=0;totalPlaced=0;gameTime=0;particles=[];popups=[];
+  room=0;strikes=0;totalPlaced=0;gameTime=0;cleanRooms=0;particles=[];popups=[];
   setupRoom();state="playing";playStatus();
 }
 function toTitle(){
-  room=0;strikes=0;totalPlaced=0;giftsInRoom=0;gameTime=0;
+  room=0;strikes=0;totalPlaced=0;giftsInRoom=0;gameTime=0;cleanRooms=0;
   setupRoom();state="title";
   setStatus("Tiptoe Elf. Press Start to play.");
 }
@@ -937,12 +953,23 @@ function arriveAtTarget(){
   Snd.place();
   spawnParticles(TREE.x-8,632,20,"spark",["#ffd166","#ff9d8a","#7ae0a3","#ffe9a8"],95);
   spawnParticles(TREE.x-8,640,2,"ring",["rgba(255,214,120,0.9)"],10);
-  popup("GIFT PLACED! "+totalPlaced+"/9",TREE.x-52,540,"#ffd94d",18);
-  if(totalPlaced>=9){winGame();return;}
-  if(giftsInRoom>=3){
-    state="roomClear";stateTimer=2.1;elf.moving=false;holding=false;keyHold=false;
+  popup("GIFT PLACED! "+totalPlaced+"/"+TOTAL_GIFTS,TREE.x-52,540,"#ffd94d",18);
+  if(giftsInRoom>=GIFTS_PER_ROOM){
+    lastRoomStrikes=strikes-strikesAtRoomStart;
+    lastRoomClean=lastRoomStrikes===0;
+    if(lastRoomClean)cleanRooms++;
+  }
+  if(totalPlaced>=TOTAL_GIFTS){winGame();return;}
+  if(giftsInRoom>=GIFTS_PER_ROOM){
+    state="roomClear";stateTimer=2.3;elf.moving=false;holding=false;keyHold=false;
     Snd.bell(1046.5,0.15,0.14);Snd.bell(1318.5,0.32,0.14);
-    setStatus("Room clear! Next: "+ROOMS[room+1].name+". Gifts placed "+totalPlaced+" of 9.");
+    if(lastRoomClean){
+      Snd.bell(1568,0.5,0.14);
+      popup("CLEAN ROOM BONUS!",195,300,"#ffd94d",21);
+      spawnParticles(195,330,16,"spark",["#ffd166","#7ae0a3","#ffe9a8"],85);
+    }
+    setStatus("Room clear!"+(lastRoomClean?" Clean room bonus, no strikes.":"")+
+      " Next: "+ROOMS[room+1].name+". Gifts placed "+totalPlaced+" of "+TOTAL_GIFTS+".");
     return;
   }
   target={x:SACK.x,y:SACK.y,kind:"sack"};
@@ -953,7 +980,7 @@ function caught(){
   elf.moving=false;holding=false;keyHold=false;dog.alert=0;
   Snd.bark();
   spawnParticles(DOG.x-52,DOG.y-46,10,"spark",["#ff9d8a","#ffd166"],80);
-  setStatus("Caught! Strike "+strikes+" of 3. Gifts placed "+totalPlaced+" of 9.");
+  setStatus("Caught! Strike "+strikes+" of 3. Gifts placed "+totalPlaced+" of "+TOTAL_GIFTS+".");
 }
 function winGame(){
   state="win";elf.moving=false;holding=false;keyHold=false;
@@ -962,20 +989,20 @@ function winGame(){
     try{localStorage.setItem("tiptoeElfBest",String(bestTime));}catch(e){}}
   spawnParticles(195,300,34,"confetti",["#e63946","#ffd166","#2c9a68","#4cc9f0","#f72585"],150);
   spawnParticles(TREE.x,560,18,"heart",["#ff8fa3","#ffb3c1"],70);
-  setStatus("Christmas surprise! You placed all 9 gifts in "+fmtTime(gameTime)+
-    " with "+strikes+" strikes. Play again?");
+  setStatus("Christmas surprise! You placed all "+TOTAL_GIFTS+" gifts in "+fmtTime(gameTime)+
+    " with "+strikes+" strikes and "+cleanRooms+" clean rooms. Play again?");
 }
 function loseGame(){
   state="lose";elf.moving=false;holding=false;keyHold=false;
   Snd.lose();
-  setStatus("The dog woke everyone! Gifts placed "+totalPlaced+" of 9. Play again?");
+  setStatus("The dog woke everyone! Gifts placed "+totalPlaced+" of "+TOTAL_GIFTS+". Play again?");
 }
 function onButton(id){
   Snd.ensure();
   if(id==="sound"){Snd.setMuted(!muted);if(!muted)Snd.bell(1046.5,0,0.1);return;}
   if(id==="start"||id==="again"||id==="restart"){startGame();Snd.bell(880,0,0.1);return;}
   if(id==="pause"&&state==="playing"){state="paused";holding=false;keyHold=false;elf.moving=false;
-    setStatus("Paused. "+ROOMS[room].name+", gifts placed "+totalPlaced+" of 9.");return;}
+    setStatus("Paused. "+ROOMS[room].name+", gifts placed "+totalPlaced+" of "+TOTAL_GIFTS+".");return;}
   if(id==="resume"&&state==="paused"){state="playing";playStatus();return;}
   if(id==="menu"){toTitle();return;}
 }
