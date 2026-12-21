@@ -6,7 +6,7 @@
 
 ## About
 
-A quiet Christmas Eve stealth game. You are the elf on gift duty: carry nine
+A quiet Christmas Eve stealth game. You are the elf on gift duty: carry twelve
 presents, three per room, across the Living Room, the Hallway and the Kids'
 Room, and tuck each one under the tree. The house dog is asleep on the rug —
 but its ears twitch before it listens, and the old floorboards creak. Time
@@ -28,7 +28,7 @@ multiply (3 → 5 → 7).
 - **Release** to freeze. When the dog's ears twitch it is about to listen;
   moving while it listens fills the ALERT meter fast. A frozen elf is
   invisible — even standing on a creaky board.
-- Place **3 gifts per room** across **3 rooms** (9 total). Being caught sends
+- Place **4 gifts per room** across **3 rooms** (12 total). Being caught sends
   you back to the start of the current trip; **3 strikes** ends the run.
 - Buttons: pause and sound (top right), plus Play Again / Menu on the
   settlement screens. Keyboard also works: hold **Space** to tiptoe,

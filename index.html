@@ -76,7 +76,7 @@ function dist(x1,y1,x2,y2){var dx=x2-x1,dy=y2-y1;return Math.sqrt(dx*dx+dy*dy);}
 function fmtTime(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+("0"+(s%60)).slice(-2);}
 function seeded(seed){var s=seed;return function(){s=(s*16807)%2147483647;return (s-1)/2147483646;};}
 
-/* ---------- procedural audio: creaks, breath, bells, barks (no thin beeps) ---------- */
+/* ---------- procedural audio: jazz pizzicato + xylophone stealth score ---------- */
 var Snd={ac:null,master:null,noiseBuf:null,
  ensure:function(){
    if(this.ac){if(this.ac.state==="suspended")this.ac.resume();return;}
@@ -131,10 +131,13 @@ var Snd={ac:null,master:null,noiseBuf:null,
  twitch:function(){this.noise(0.12,2600,"bandpass",0.05,0,3);this.tone(190,150,0.12,"triangle",0.05);},
  step:function(side){this.noise(0.07,side>0?900:700,"lowpass",0.035);},
  pickup:function(){this.bell(880,0,0.12);this.bell(1174.7,0.09,0.1);},
- place:function(){this.bell(659.3,0,0.15);this.bell(880,0.1,0.15);this.bell(1318.5,0.2,0.13);
+ place:function(){this.bell(659.3,0,0.13);this.bell(880,0.1,0.13);this.bell(1318.5,0.2,0.11);
+   this.xylo(1568,0.3,0.06);this.pizz(220,0,0.1);
    this.noise(0.3,3200,"highpass",0.02,0.05);},
  bark:function(){
-   for(var i=0;i<2;i++){var d=i*0.24;
+   this.tone(880,196,0.42,"triangle",0.09); /* caught: slide-whistle fall */
+   this.tone(880,196,0.42,"sine",0.06,0.02);
+   for(var i=0;i<2;i++){var d=0.18+i*0.24;
      this.tone(420,140,0.16,"square",0.1,d);
      this.tone(210,90,0.16,"sawtooth",0.12,d);
      this.noise(0.14,1100,"bandpass",0.09,d,1.2);}
@@ -142,7 +145,48 @@ var Snd={ac:null,master:null,noiseBuf:null,
  crackle:function(){this.noise(0.05,rand(900,2400),"bandpass",0.018,0,4);},
  win:function(){var n=[659.3,783.99,1046.5,783.99,1046.5,1318.5,1568];
    for(var i=0;i<n.length;i++)this.bell(n[i],i*0.16,0.15);},
- lose:function(){this.bark();this.bell(523.3,0.55,0.12);this.bell(392,0.8,0.12);this.bell(329.6,1.05,0.12);}
+ lose:function(){this.bark();this.bell(523.3,0.55,0.12);this.bell(392,0.8,0.12);this.bell(329.6,1.05,0.12);},
+ /* --- stealth score: walking pizzicato bass + xylophone sparkle --- */
+ musStep:0,musT:0,
+ pizz:function(freq,delay,vol){ /* plucked upright bass */
+   this.tone(freq,freq*0.985,0.34,"triangle",vol||0.14,delay);
+   this.tone(freq*2,freq*1.97,0.12,"sine",(vol||0.14)*0.35,delay);
+   this.noise(0.03,900,"lowpass",0.02,delay);},
+ xylo:function(freq,delay,vol){ /* wooden xylophone bar */
+   this.tone(freq,freq*0.999,0.42,"sine",vol||0.07,delay);
+   this.tone(freq*3.9,freq*3.85,0.14,"sine",(vol||0.07)*0.4,delay);
+   this.noise(0.02,3200,"bandpass",0.015,delay,2);},
+ heart:function(delay){ /* low heartbeat thump under tension */
+   this.tone(72,44,0.16,"sine",0.2,delay);
+   this.tone(64,40,0.13,"sine",0.13,(delay||0)+0.17);},
+ musicTick:function(dt,tension,active){
+   if(!this.ac||muted||!active)return;
+   this.musT-=dt;
+   if(this.musT>0)return;
+   /* tempo tightens as the dog wakes: sleep / warn / listen */
+   this.musT=tension>=2?0.235:(tension===1?0.32:0.44);
+   var st=this.musStep++;
+   /* walking line over Am7 - Dm7 - Fmaj7 - E7, one chord per 8 steps */
+   var roots=[110,146.83,87.31,82.41];
+   var walk=[[0,4,7,11,12,11,7,4],[0,3,7,10,12,10,7,3],
+             [0,4,7,11,12,11,7,4],[0,4,7,10,11,10,7,4]];
+   var bar=Math.floor(st/8)%4,beat=st%8;
+   var semi=walk[bar][beat];
+   var bassF=roots[bar]*Math.pow(2,semi/12);
+   if(tension>=2){ /* listening: sparse low pulse + heartbeat, no sparkle */
+     if(beat%2===0)this.pizz(bassF/2,0,0.16);
+     if(beat===0||beat===4)this.heart(0);
+     if(beat===6)this.xylo(622.25,0,0.035); /* dissonant tritone tick */
+   }else if(tension===1){ /* ears twitching: line climbs, xylo turns chromatic */
+     this.pizz(bassF,0,0.13);
+     if(beat%2===1)this.xylo(466.16*Math.pow(2,(beat-1)/12),0,0.045);
+     if(beat===0)this.heart(0);
+   }else{ /* asleep: relaxed walk + sparse pentatonic xylophone */
+     if(beat%2===0||beat===7)this.pizz(bassF,0,0.12);
+     var spark=[659.25,783.99,880,1046.5,783.99,659.25,587.33,523.25];
+     if(beat===2||beat===5||(beat===7&&bar%2===1))this.xylo(spark[st%8],0,0.055);
+   }
+ }
 };
 
 /* ---------- canvas helpers ---------- */
@@ -1026,6 +1070,9 @@ function update(dt){
     nextBreath=tGlobal+2.55;
     if(dog.phase==="sleep"&&(state==="playing"||state==="title"))Snd.breath();}
   if(room===0&&Math.random()<dt*0.8&&(state==="playing"||state==="title"))Snd.crackle();
+ /* stealth score follows the dog: asleep / ears twitching / listening */
+ Snd.musicTick(dt,state==="playing"?(dog.phase==="listen"?2:(dog.phase==="warn"?1:0)):0,
+   state==="playing"||state==="title");
 
   if(state==="caught"){
     stateTimer-=dt;
