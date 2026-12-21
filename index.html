@@ -36,14 +36,21 @@ try{
 }catch(e){}
 function particleScale(){return lowPower?0.5:1;}
 
+/* Pacing tuned so a human run lands near 2-3 min: faster elf, shorter
+   listening freezes, alert that actually cools down between cycles.
+   Room events break the repetition: room 2 has a cat whose meow distracts
+   the dog, room 3 has louder, wider squeaky floorboards. */
 var ROOMS=[
- {name:"Living Room",sub:"Room 1 of 3",sleep:[3.4,4.6],warn:0.85,listen:1.35,creakRate:0.28,alertRate:1.0,
+ {name:"Living Room",sub:"Room 1 of 3",tag:"The dog is dreaming...",
+  sleep:[3.2,4.2],warn:0.85,listen:1.05,creakRate:0.20,creakR:38,alertRate:1.0,
   wall:["#4a2113","#33150c"],floor:["#8a5527","#5f3717"],rug:"#7e2430",treeH:300,
   boards:[[150,562],[216,652],[244,600]]},
- {name:"Hallway",sub:"Room 2 of 3",sleep:[2.7,3.7],warn:0.72,listen:1.65,creakRate:0.33,alertRate:1.15,
+ {name:"Hallway",sub:"Room 2 of 3",tag:"A cat naps on the stairs...",
+  sleep:[2.6,3.4],warn:0.72,listen:1.3,creakRate:0.24,creakR:38,alertRate:1.15,
   wall:["#3d1c2e","#28101d"],floor:["#7d4c24","#54300f"],rug:"#5d2a4a",treeH:252,
   boards:[[126,642],[166,522],[206,612],[246,502],[276,662]]},
- {name:"Kids' Room",sub:"Room 3 of 3",sleep:[2.1,3.0],warn:0.62,listen:1.95,creakRate:0.336,alertRate:1.3,
+ {name:"Kids' Room",sub:"Room 3 of 3",tag:"Squeaky floorboards!",
+  sleep:[2.2,3.0],warn:0.62,listen:1.5,creakRate:0.22,creakR:40,alertRate:1.22,
   wall:["#33204a","#1f1230"],floor:["#86522a","#5a3517"],rug:"#274a6b",treeH:228,
   boards:[[116,542],[150,662],[186,506],[216,626],[246,546],[276,676],[296,588]]}
 ];
@@ -58,6 +65,10 @@ var GIFT_COLORS=[["#c92f3d","#ffd166"],["#1f7a5c","#ffe9a8"],["#315fa8","#ffd166
 var state="title"; /* title | playing | paused | caught | roomClear | win | lose */
 var room=0,strikes=0,totalPlaced=0,giftsInRoom=0,gameTime=0,bestTime=0;
 var cleanRooms=0,strikesAtRoomStart=0,lastRoomClean=false,lastRoomStrikes=0;
+var totalStrikesTaken=0,lastStrikeCause="listen";
+var causeScore={listen:0,warn:0,creak:0}; /* mirrors alert gains for attribution */
+var cleanBannerT=0,cleanForgiven=false;
+var cat={phase:"sleep",timer:5.5,t:0}; /* room 2 only: sleep -> stir -> meow */
 var elf={x:SACK.x,y:SACK.y,face:1,moving:false,bob:0,stepT:0,legSide:1};
 var carrying=true,target={x:TREE.x,y:TREE.y,kind:"tree"};
 var legStart={x:SACK.x,y:SACK.y};
@@ -143,6 +154,14 @@ var Snd={ac:null,master:null,noiseBuf:null,
      this.noise(0.14,1100,"bandpass",0.09,d,1.2);}
  },
  crackle:function(){this.noise(0.05,rand(900,2400),"bandpass",0.018,0,4);},
+ meow:function(){ /* soft cat meow: pitch rises then falls */
+   this.tone(540,880,0.22,"triangle",0.07);
+   this.tone(880,470,0.34,"triangle",0.07,0.2);
+   this.tone(1080,940,0.3,"sine",0.025,0.2);},
+ cleanBonus:function(){ /* bright reward arpeggio over the score */
+   var n=[1046.5,1318.5,1568,2093];
+   for(var i=0;i<n.length;i++){this.bell(n[i],i*0.11,0.13);this.xylo(n[i]/2,i*0.11,0.05);}
+   this.pizz(220,0,0.1);this.pizz(330,0.22,0.09);},
  win:function(){var n=[659.3,783.99,1046.5,783.99,1046.5,1318.5,1568];
    for(var i=0;i<n.length;i++)this.bell(n[i],i*0.16,0.15);},
  lose:function(){this.bark();this.bell(523.3,0.55,0.12);this.bell(392,0.8,0.12);this.bell(329.6,1.05,0.12);},
@@ -262,7 +281,7 @@ function buildBg(){
   c.strokeStyle="#2c7a4b";c.lineWidth=2.5;c.beginPath();
   c.moveTo(-6,100);c.quadraticCurveTo(97,136,195,100);c.quadraticCurveTo(293,136,396,100);c.stroke();
   /* creaky board patches (warning rings are drawn live) */
-  for(i=0;i<R.boards.length;i++)drawBoardPatch(c,R.boards[i][0],R.boards[i][1],i);
+  for(i=0;i<R.boards.length;i++)drawBoardPatch(c,R.boards[i][0],R.boards[i][1],i,R.creakR/38);
   /* gift sack at the door */
   drawSack(c,SACK.x,SACK.y);
   /* tree (foliage static, lights twinkle live) */
@@ -398,8 +417,8 @@ function drawWreath(c,x,y,r){
   poly(c,[[x,y+r+2],[x+13,y+r+16],[x+3,y+r+18]]);c.fill();
   circ(c,x,y+r+3,5);c.fill();
 }
-function drawBoardPatch(c,x,y,seed){
-  c.save();c.translate(x,y);c.rotate((seed%3-1)*0.1);
+function drawBoardPatch(c,x,y,seed,scale){
+  c.save();c.translate(x,y);c.rotate((seed%3-1)*0.1);c.scale(scale||1,scale||1);
   c.fillStyle="rgba(214,164,96,0.5)";rr(c,-37,-15,74,30,7);c.fill();
   c.strokeStyle="rgba(90,50,16,0.65)";c.lineWidth=2;rr(c,-37,-15,74,30,7);c.stroke();
   c.strokeStyle="rgba(70,36,10,0.8)";c.lineWidth=2;c.beginPath();
@@ -520,7 +539,7 @@ function drawCreakRings(c){
   for(var i=0;i<R.boards.length;i++){
     var bx=R.boards[i][0],by=R.boards[i][1];
     var d=dist(elf.x,elf.y,bx,by);
-    var on=d<38,near=d<92;
+    var on=d<R.creakR,near=d<R.creakR+54;
     if(state==="playing"&&(on||near)){
       var pulse=(tGlobal*1.6+i*0.37)%1;
       c.strokeStyle=on?"rgba(255,90,60,"+(0.85-pulse*0.6)+")":"rgba(255,190,90,"+(0.5-pulse*0.35)+")";
@@ -734,6 +753,73 @@ function drawDog(c){
       rr(c,mx+38,my-5,aw,10,5);c.fill();}
   }
 }
+function drawCat(c){
+  if(room!==1)return;
+  var x=252,y=338; /* curled on a hallway step, clear of the tiptoe lane */
+  var stir=cat.phase==="stir",meow=cat.phase==="meow";
+  var breathe=1+Math.sin(tGlobal*2.9)*0.02;
+  c.fillStyle="rgba(0,0,0,0.3)";ell(c,x,y+20,36,8);c.fill();
+  c.save();c.translate(x,y);c.scale(1,breathe);
+  /* tail curled around the body, tip flicking while stirring */
+  c.strokeStyle="#5b5f7a";c.lineWidth=8;c.lineCap="round";
+  var flick=stir?Math.sin(tGlobal*22)*7:(meow?Math.sin(tGlobal*10)*4:Math.sin(tGlobal*1.8)*2);
+  c.beginPath();c.moveTo(26,12);c.quadraticCurveTo(38,20,20,22+flick*0.3);
+  c.quadraticCurveTo(2,24,-8,18+flick*0.2);c.stroke();
+  c.strokeStyle="#454a63";c.lineWidth=3;
+  c.beginPath();c.moveTo(14,23+flick*0.3);c.lineTo(12,16+flick*0.3);c.stroke();
+  /* curled body */
+  var g=c.createLinearGradient(0,-20,0,22);g.addColorStop(0,"#7d82a3");g.addColorStop(1,"#565b78");
+  c.fillStyle=g;ell(c,4,4,32,19);c.fill();
+  c.strokeStyle="rgba(40,44,66,0.55)";c.lineWidth=3;
+  [-8,4,16].forEach(function(sx){c.beginPath();c.arc(sx,2,13,-0.4,1.5);c.stroke();});
+  /* head resting on paws, lifts to meow */
+  var lift=meow?-9:(stir?-4:0);
+  c.save();c.translate(-24,-4+lift);
+  c.fillStyle="#8a8fb0";circ(c,0,0,15);c.fill();
+  /* ears: flat asleep, pricked when stirring/meowing */
+  c.fillStyle="#6d7294";
+  var earUp=stir||meow;
+  poly(c,[[-12,-8],[-14,earUp?-22:-15],[-3,-13]]);c.fill();
+  poly(c,[[10,-10],[13,earUp?-23:-16],[2,-14]]);c.fill();
+  c.fillStyle="#f2b8c6";
+  poly(c,[[-11,-11],[-12,earUp?-19:-14],[-5,-13]]);c.fill();
+  poly(c,[[9,-12],[11,earUp?-20:-15],[4,-14]]);c.fill();
+  /* face */
+  if(meow){
+    c.fillStyle="#3a2a3a";ell(c,-6,6,4.6,5.6);c.fill();
+    c.fillStyle="#f28ba8";ell(c,-6,9,3,2.6);c.fill();
+    c.strokeStyle="#33375a";c.lineWidth=2.2;
+    c.beginPath();c.arc(-9,-4,4,0.15*Math.PI,0.85*Math.PI);c.stroke();
+    c.beginPath();c.arc(3,-4,4,0.15*Math.PI,0.85*Math.PI);c.stroke();
+  }else if(stir){
+    c.fillStyle="#fff";circ(c,-8,-3,4.6);c.fill();circ(c,4,-3,4.6);c.fill();
+    c.fillStyle="#22263f";ell(c,-8,-3,1.7,3.4);c.fill();ell(c,4,-3,1.7,3.4);c.fill();
+    c.strokeStyle="#4a4f70";c.lineWidth=2;
+    c.beginPath();c.moveTo(-6,6);c.quadraticCurveTo(-2,8,2,6);c.stroke();
+  }else{
+    c.strokeStyle="#33375a";c.lineWidth=2.2;
+    c.beginPath();c.arc(-8,-5,4.4,0.15*Math.PI,0.85*Math.PI);c.stroke();
+    c.beginPath();c.arc(4,-5,4.4,0.15*Math.PI,0.85*Math.PI);c.stroke();
+    c.strokeStyle="#4a4f70";c.lineWidth=2;
+    c.beginPath();c.moveTo(-6,5);c.quadraticCurveTo(-2,7.5,2,5);c.stroke();
+  }
+  c.fillStyle="#e87a95";poly(c,[[-4,1],[0,1],[-2,4]]);c.fill();
+  c.strokeStyle="rgba(255,255,255,0.65)";c.lineWidth=1.4;
+  [[-14,2,-24,0],[-14,5,-23,7],[10,2,20,0],[10,5,19,7]].forEach(function(w){
+    c.beginPath();c.moveTo(w[0],w[1]);c.lineTo(w[2],w[3]);c.stroke();});
+  c.restore();
+  /* front paws */
+  c.fillStyle="#9aa0bd";ell(c,-26,17,11,5.5);c.fill();ell(c,-8,20,11,5.5);c.fill();
+  c.restore();
+  if(cat.phase==="sleep"&&(state==="playing"||state==="title")){
+    var zt=(tGlobal*0.5)%1;
+    c.globalAlpha=0.85-zt*0.7;
+    text(c,"z",x-40-zt*7,y-26-zt*16,11+zt*6,"#cfe4ff","center",900);
+    c.globalAlpha=1;
+  }
+  if(stir)text(c,"mrrp?",x-6,y-46,14,"#ffe9a8","center",900);
+  if(meow)text(c,"MEOW!",x-6,y-48+Math.sin(tGlobal*9)*2,17,"#ffd94d","center",900);
+}
 function drawButton(c,id,x,y,w,h,label,primary,size){
   buttons.push({id:id,x:x,y:y,w:w,h:h});
   c.fillStyle="rgba(0,0,0,0.35)";rr(c,x,y+4,w,h,h/2);c.fill();
@@ -844,8 +930,9 @@ function drawOverlay(c){
     c.fillStyle="rgba(160,30,16,"+(0.22+0.12*Math.sin(tGlobal*10))+")";c.fillRect(0,0,W,H);
     panel(c,46,300,298,196);
     text(c,"CAUGHT!",195,348,40,"#ff9d8a","center",900);
-    text(c,strikes>=3?"That was the third time...":"The dog stirred! Back you go.",195,390,15.5,"#ffe9c9","center",700);
-    text(c,"Freeze the moment the ears twitch.",195,416,14,"#f0c98f","center",700);
+    text(c,STRIKE_REASONS[lastStrikeCause].cause,195,388,15.5,"#ffe9c9","center",800);
+    text(c,strikes>=3?"That was the third time...":STRIKE_REASONS[lastStrikeCause].tip,
+         195,414,13.5,"#f0c98f","center",700);
     text(c,"Strikes: "+strikes+" / 3",195,456,17,"#ffd166","center",900);
   }else if(state==="roomClear"){
     panel(c,46,314,298,182);
@@ -875,12 +962,12 @@ function drawOverlay(c){
       c.fillStyle="#2a1608";circ(c,fx-10,fy+2,3.4);c.fill();circ(c,fx+10,fy+2,3.4);c.fill();
       c.strokeStyle="#8a4b22";c.lineWidth=3;c.beginPath();c.arc(fx,fy+8,11,0.1*Math.PI,0.9*Math.PI);c.stroke();
       c.fillStyle="rgba(240,110,110,0.5)";circ(c,fx-18,fy+10,6);c.fill();circ(c,fx+18,fy+10,6);c.fill();}
-    var stars=strikes===0?3:(strikes===1?2:1);
+    var stars=totalStrikesTaken===0?3:(totalStrikesTaken===1?2:1);
     for(i=0;i<3;i++){
       c.fillStyle=i<stars?"#ffd94d":"rgba(255,255,255,0.22)";
       starPath(c,155+i*40,452,17);c.fill();}
-    text(c,"Time "+fmtTime(gameTime)+"   ·   Strikes "+strikes+"/3",195,482,16,"#ffe9c9","center",800);
-    if(strikes===0)
+    text(c,"Time "+fmtTime(gameTime)+"   ·   Strikes "+totalStrikesTaken+"/3",195,482,16,"#ffe9c9","center",800);
+    if(totalStrikesTaken===0)
       text(c,"PERFECT! No strikes - all "+ROOMS.length+" rooms clean.",195,506,15,"#ffd94d","center",900);
     else
       text(c,"Clean rooms: "+cleanRooms+" / "+ROOMS.length+
@@ -900,6 +987,38 @@ function drawOverlay(c){
     drawButton(c,"again",85,502,220,56,"PLAY AGAIN",true,20);
     drawButton(c,"menu",135,568,120,44,"MENU",false,16);
   }
+}
+function drawCleanBanner(c){
+  if(cleanBannerT<=0)return;
+  var age=2.6-cleanBannerT;
+  var inT=clamp(age/0.38,0,1);
+  var back=1+2.2*Math.pow(inT-1,3)+1.2*Math.pow(inT-1,2); /* easeOutBack-ish pop */
+  var alpha=cleanBannerT<0.5?cleanBannerT/0.5:1;
+  var y=state==="win"?140:250;
+  c.save();c.globalAlpha=alpha;c.translate(195,y);c.scale(back,back);
+  /* sunburst rays behind the ribbon */
+  c.save();c.rotate(tGlobal*0.5);
+  c.fillStyle="rgba(255,209,102,0.20)";
+  for(var i=0;i<12;i++){c.rotate(Math.PI/6);
+    poly(c,[[0,0],[150,-13],[150,13]]);c.fill();}
+  c.restore();
+  /* ribbon tails */
+  c.fillStyle="#a31f30";
+  poly(c,[[-168,-16],[-196,-26],[-186,0],[-196,26],[-168,16]]);c.fill();
+  poly(c,[[168,-16],[196,-26],[186,0],[196,26],[168,16]]);c.fill();
+  /* gold ribbon body */
+  var g=c.createLinearGradient(0,-34,0,34);
+  g.addColorStop(0,"#ffe29a");g.addColorStop(0.5,"#ffd94d");g.addColorStop(1,"#e8a91c");
+  c.fillStyle="rgba(0,0,0,0.35)";rr(c,-168,-30,336,68,16);c.fill();
+  c.fillStyle=g;rr(c,-168,-34,336,68,16);c.fill();
+  c.strokeStyle="#fff3d6";c.lineWidth=2.5;rr(c,-168,-34,336,68,16);c.stroke();
+  c.fillStyle="rgba(255,255,255,0.35)";rr(c,-160,-30,320,24,12);c.fill();
+  for(i=0;i<3;i++){c.fillStyle="#fff6e3";starPath(c,-58+i*58,-46,11);c.fill();
+    c.strokeStyle="#e8a91c";c.lineWidth=1.6;c.stroke();}
+  text(c,"CLEAN ROOM!",0,-13,31,"#7a2a08","center",900);
+  text(c,cleanForgiven?"No strikes - 1 strike forgiven!":"No strikes - flawless bonus!",
+       0,17,15.5,"#8a3a10","center",900);
+  c.restore();
 }
 function drawParticles(c){
   for(var i=0;i<particles.length;i++){var p=particles[i];
@@ -933,6 +1052,7 @@ function draw(){
   buttons=[];
   c.drawImage(bgCanvas,0,0,W,H);
   drawFire(c);
+  drawCat(c);
   drawCreakRings(c);
   drawPlacedGifts(c);
   drawTargetMarker(c);
@@ -947,8 +1067,17 @@ function draw(){
   drawHUD(c);
   if(state==="title")drawTitle(c);
   else drawOverlay(c);
+  drawCleanBanner(c);
 }
 
+var STRIKE_REASONS={
+  listen:{cause:"You moved while the dog was listening!",
+          tip:"Release the instant the ears twitch.",pop:"MOVED WHILE LISTENING!"},
+  creak:{cause:"A creaky board gave you away!",
+         tip:"Slide around the pale floorboards.",pop:"CREAKY BOARD!"},
+  warn:{cause:"You kept moving as the ears twitched!",
+        tip:"Freeze early - do not gamble.",pop:"EARS WERE TWITCHING!"}
+};
 /* ---------- game flow ---------- */
 function setStatus(msg){statusEl.textContent=msg;canvas.setAttribute("aria-label",msg);}
 function dogStatusWord(){
@@ -972,15 +1101,20 @@ function setupRoom(){
   target={x:TREE.x,y:TREE.y,kind:"tree"};
   legStart={x:elf.x,y:elf.y};
   dog.phase="sleep";dog.timer=2.4;dog.alert=0;
+  causeScore={listen:0,warn:0,creak:0};
+  cat.phase="sleep";cat.timer=rand(5,8);cat.t=0;
   holding=false;keyHold=false;
   buildBg();
 }
 function startGame(){
-  room=0;strikes=0;totalPlaced=0;gameTime=0;cleanRooms=0;particles=[];popups=[];
+  room=0;strikes=0;totalStrikesTaken=0;totalPlaced=0;gameTime=0;cleanRooms=0;
+  particles=[];popups=[];cleanBannerT=0;
   setupRoom();state="playing";playStatus();
+  popup(ROOMS[0].name.toUpperCase(),195,300,"#ffe9a8",24);
+  popup(ROOMS[0].tag,195,332,"#f0c98f",15);
 }
 function toTitle(){
-  room=0;strikes=0;totalPlaced=0;giftsInRoom=0;gameTime=0;cleanRooms=0;
+  room=0;strikes=0;totalStrikesTaken=0;totalPlaced=0;giftsInRoom=0;gameTime=0;cleanRooms=0;cleanBannerT=0;
   setupRoom();state="title";
   setStatus("Tiptoe Elf. Press Start to play.");
 }
@@ -1001,18 +1135,24 @@ function arriveAtTarget(){
   if(giftsInRoom>=GIFTS_PER_ROOM){
     lastRoomStrikes=strikes-strikesAtRoomStart;
     lastRoomClean=lastRoomStrikes===0;
-    if(lastRoomClean)cleanRooms++;
+    if(lastRoomClean){
+      cleanRooms++;
+      cleanForgiven=strikes>0;
+      if(cleanForgiven)strikes--; /* tangible bonus: one earlier strike forgiven */
+      cleanBannerT=2.6;
+      Snd.cleanBonus();
+      spawnParticles(TREE.x-10,600,26,"confetti",
+        ["#ffd94d","#ffe9a8","#7ae0a3","#ff9d8a"],130);
+      spawnParticles(195,250,18,"spark",["#ffd166","#fff3d6","#7ae0a3"],110);
+      spawnParticles(TREE.x-10,636,3,"ring",["rgba(255,217,102,0.95)"],10);
+    }
   }
   if(totalPlaced>=TOTAL_GIFTS){winGame();return;}
   if(giftsInRoom>=GIFTS_PER_ROOM){
     state="roomClear";stateTimer=2.3;elf.moving=false;holding=false;keyHold=false;
     Snd.bell(1046.5,0.15,0.14);Snd.bell(1318.5,0.32,0.14);
-    if(lastRoomClean){
-      Snd.bell(1568,0.5,0.14);
-      popup("CLEAN ROOM BONUS!",195,300,"#ffd94d",21);
-      spawnParticles(195,330,16,"spark",["#ffd166","#7ae0a3","#ffe9a8"],85);
-    }
-    setStatus("Room clear!"+(lastRoomClean?" Clean room bonus, no strikes.":"")+
+    setStatus("Room clear!"+(lastRoomClean?
+      (" Clean room bonus, no strikes."+(cleanForgiven?" One strike forgiven.":"")):"")+
       " Next: "+ROOMS[room+1].name+". Gifts placed "+totalPlaced+" of "+TOTAL_GIFTS+".");
     return;
   }
@@ -1020,11 +1160,18 @@ function arriveAtTarget(){
   legStart={x:elf.x,y:elf.y};playStatus();
 }
 function caught(){
-  strikes++;state="caught";stateTimer=1.7;shake=reducedMotion?0:0.55;
+  strikes++;totalStrikesTaken++;
+  lastStrikeCause="listen";
+  if(causeScore.creak>causeScore[lastStrikeCause])lastStrikeCause="creak";
+  if(causeScore.warn>causeScore[lastStrikeCause])lastStrikeCause="warn";
+  state="caught";stateTimer=1.9;shake=reducedMotion?0:0.55;
   elf.moving=false;holding=false;keyHold=false;dog.alert=0;
+  causeScore={listen:0,warn:0,creak:0};
   Snd.bark();
   spawnParticles(DOG.x-52,DOG.y-46,10,"spark",["#ff9d8a","#ffd166"],80);
-  setStatus("Caught! Strike "+strikes+" of 3. Gifts placed "+totalPlaced+" of "+TOTAL_GIFTS+".");
+  popup(STRIKE_REASONS[lastStrikeCause].pop,195,268,"#ff9d8a",19);
+  setStatus("Caught! "+STRIKE_REASONS[lastStrikeCause].cause+
+    " Strike "+strikes+" of 3. Gifts placed "+totalPlaced+" of "+TOTAL_GIFTS+".");
 }
 function winGame(){
   state="win";elf.moving=false;holding=false;keyHold=false;
@@ -1034,7 +1181,7 @@ function winGame(){
   spawnParticles(195,300,34,"confetti",["#e63946","#ffd166","#2c9a68","#4cc9f0","#f72585"],150);
   spawnParticles(TREE.x,560,18,"heart",["#ff8fa3","#ffb3c1"],70);
   setStatus("Christmas surprise! You placed all "+TOTAL_GIFTS+" gifts in "+fmtTime(gameTime)+
-    " with "+strikes+" strikes and "+cleanRooms+" clean rooms. Play again?");
+    " with "+totalStrikesTaken+" strikes and "+cleanRooms+" clean rooms. Play again?");
 }
 function loseGame(){
   state="lose";elf.moving=false;holding=false;keyHold=false;
@@ -1053,6 +1200,7 @@ function onButton(id){
 function update(dt){
   tGlobal+=dt;
   if(placeGlow>0)placeGlow=Math.max(0,placeGlow-dt*0.8);
+  if(cleanBannerT>0)cleanBannerT=Math.max(0,cleanBannerT-dt);
   if(shake>0)shake=Math.max(0,shake-dt*1.8);
   /* particles + popups always animate */
   var i,p;
@@ -1087,7 +1235,8 @@ function update(dt){
   if(state==="roomClear"){
     stateTimer-=dt;
     if(stateTimer<=0){room++;setupRoom();state="playing";playStatus();
-      popup(ROOMS[room].name.toUpperCase(),195,300,"#ffe9a8",24);}
+      popup(ROOMS[room].name.toUpperCase(),195,300,"#ffe9a8",24);
+      popup(ROOMS[room].tag,195,332,room===2?"#ffb199":"#f0c98f",15);}
     return;
   }
   if(state!=="playing")return;
@@ -1100,24 +1249,45 @@ function update(dt){
     else if(dog.phase==="warn"){dog.phase="listen";dog.timer=R.listen;playStatus();}
     else{dog.phase="sleep";dog.timer=rand(R.sleep[0],R.sleep[1]);playStatus();}
   }
+  /* room 2 cat: stirs, then meows and distracts the dog - a free window */
+  if(room===1){
+    cat.t+=dt;
+    if(cat.phase==="sleep"&&cat.t>=cat.timer){cat.phase="stir";cat.t=0;}
+    else if(cat.phase==="stir"&&cat.t>=0.65){
+      cat.phase="meow";cat.t=0;Snd.meow();
+      spawnParticles(228,318,7,"heart",["#ffb3c1","#ffd166"],46);
+      if(dog.phase!=="sleep"){
+        dog.phase="sleep";dog.timer=rand(R.sleep[0],R.sleep[1])+1.4;
+        dog.alert*=0.3;
+        causeScore.listen*=0.3;causeScore.warn*=0.3;causeScore.creak*=0.3;
+        popup("CAT DISTRACTION! GO!",195,300,"#7ae0a3",20);
+        playStatus();
+      }else{
+        dog.timer+=1.6; /* dog snoozes through it, a little longer */
+        popup("The cat meows... dog snoozes on",195,300,"#f0c98f",14);
+      }
+    }
+    else if(cat.phase==="meow"&&cat.t>=1.5){
+      cat.phase="sleep";cat.t=0;cat.timer=rand(8,13);}
+  }
   /* movement: hold to tiptoe toward the glow, slide to steer the lane */
   var wantMove=holding||keyHold;
   elf.moving=wantMove;
   var onCreak=false;
   for(i=0;i<R.boards.length;i++)
-    if(dist(elf.x,elf.y,R.boards[i][0],R.boards[i][1])<38)onCreak=true;
+    if(dist(elf.x,elf.y,R.boards[i][0],R.boards[i][1])<R.creakR)onCreak=true;
   if(wantMove){
     var dx=target.x-elf.x,dy=target.y-elf.y,d=Math.sqrt(dx*dx+dy*dy)||1;
-    var speed=66;
+    var speed=82;
     elf.x+=dx/d*speed*dt;
     var steerY=keyHold&&keySteer!==0?elf.y+keySteer*90:pointer.y;
-    var vy=clamp((steerY-elf.y)*2.4,-98,98);
+    var vy=clamp((steerY-elf.y)*2.9,-122,122);
     /* keep some pull toward the target lane so you always arrive */
     vy+=clamp(dy*0.55,-26,26);
     elf.y+=vy*dt;
     elf.x=clamp(elf.x,40,350);elf.y=clamp(elf.y,486,704);
     elf.face=dx>=0?1:-1;
-    elf.bob+=dt*10.5;
+    elf.bob+=dt*12.5;
     elf.stepT-=dt;
     if(elf.stepT<=0){elf.stepT=0.3;elf.legSide*=-1;Snd.step(elf.legSide);
       if(!lowPower&&Math.random()<0.5)
@@ -1127,15 +1297,31 @@ function update(dt){
       if(creakSoundT<=0){creakSoundT=0.46;Snd.creak();
         spawnParticles(elf.x,elf.y+30,3,"ring",["rgba(255,150,90,0.9)"],8);}
     }
-    if(dist(elf.x,elf.y,target.x,target.y)<30){arriveAtTarget();return;}
+    if(dist(elf.x,elf.y,target.x,target.y)<32){arriveAtTarget();return;}
   }
-  /* alert: moving while the dog listens is the danger; creaks amplify it */
-  if(elf.moving&&dog.phase==="listen")dog.alert+=dt*0.78*R.alertRate;
-  else if(elf.moving&&dog.phase==="warn")dog.alert+=dt*0.14*R.alertRate;
-  if(elf.moving&&onCreak)
-    dog.alert+=dt*(dog.phase==="listen"?0.85:R.creakRate)*R.alertRate;
-  if(!elf.moving)dog.alert-=dt*0.42;
-  else if(dog.phase==="sleep"&&!onCreak)dog.alert-=dt*0.13;
+  /* alert: moving while the dog listens is the danger; creaks amplify it.
+     Gains are mirrored into causeScore so a strike can name its cause.
+     Decay outpaces stray gains, so alert cools between cycles instead of
+     ratcheting up to an unavoidable strike. */
+  var gain=0;
+  if(elf.moving&&dog.phase==="listen"){
+    gain=dt*0.78*R.alertRate;causeScore.listen+=gain;dog.alert+=gain;}
+  else if(elf.moving&&dog.phase==="warn"){
+    gain=dt*0.08*R.alertRate;causeScore.warn+=gain;dog.alert+=gain;}
+  if(elf.moving&&onCreak){
+    /* boards bite hardest when the dog is half-awake; deep sleep forgives */
+    gain=dt*(dog.phase==="listen"?0.85:
+             R.creakRate*(dog.phase==="sleep"?0.65:1))*R.alertRate;
+    causeScore.creak+=gain;dog.alert+=gain;}
+  var decay=0;
+  if(!elf.moving)decay=dt*0.8;
+  else if(dog.phase==="sleep"&&!onCreak)decay=dt*0.34;
+  if(decay>0&&dog.alert>0){
+    var before=dog.alert;
+    dog.alert=Math.max(0,dog.alert-decay);
+    var keep=dog.alert/before;
+    causeScore.listen*=keep;causeScore.warn*=keep;causeScore.creak*=keep;
+  }
   dog.alert=clamp(dog.alert,0,1);
   if(dog.alert>=1)caught();
 }

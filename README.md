@@ -7,7 +7,7 @@
 ## About
 
 A quiet Christmas Eve stealth game. You are the elf on gift duty: carry twelve
-presents, three per room, across the Living Room, the Hallway and the Kids'
+presents, four per room, across the Living Room, the Hallway and the Kids'
 Room, and tuck each one under the tree. The house dog is asleep on the rug —
 but its ears twitch before it listens, and the old floorboards creak. Time
 your tiptoes, pick your lane, and freeze at exactly the right moment. Get
@@ -16,7 +16,11 @@ the family wakes to a Christmas surprise.
 
 One full run takes about 2–3 minutes. Difficulty rises each room: the dog
 sleeps for shorter stretches, listens for longer, and creaky floorboards
-multiply (3 → 5 → 7).
+multiply (3 → 5 → 7). Each room also has its own twist: a cat naps on the
+Hallway stairs and its occasional meow distracts the dog, giving you a free
+window to move; the Kids' Room floorboards are wider and squeak louder.
+Clear a room without a strike for a CLEAN ROOM bonus that forgives one
+earlier strike, and every strike tells you exactly what gave you away.
 
 ## How to play
 
